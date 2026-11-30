@@ -1,3 +1,10 @@
 __pycache__/
 .pytest_cache/
 *.pyc
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+plan.json
+crash.log
+backend.hcl
