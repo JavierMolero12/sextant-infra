@@ -55,6 +55,9 @@ jobs:
         id: guardrails
         continue-on-error: true # keep going so the PR comment is posted; the last step fails the job
         run: |
+          # The default shell is bash -eo pipefail: without +e a violation would exit
+          # before the code is recorded, and the PR comment would not list it.
+          set +e
           python ci/check_guardrails.py plan.json guardrails | tee guardrails.txt
           code=${PIPESTATUS[0]}
           echo "code=${code}" >> "$GITHUB_OUTPUT"

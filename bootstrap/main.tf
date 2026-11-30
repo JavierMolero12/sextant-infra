@@ -246,6 +246,19 @@ data "aws_iam_policy_document" "apply" {
     }
   }
 
+  # Rule ARNs can be part of the authorization of the calls above; the tagged
+  # security group itself is still required by the statement above.
+  statement {
+    sid = "SecurityGroupRules"
+    actions = [
+      "ec2:AuthorizeSecurityGroupIngress",
+      "ec2:RevokeSecurityGroupIngress",
+      "ec2:AuthorizeSecurityGroupEgress",
+      "ec2:RevokeSecurityGroupEgress",
+    ]
+    resources = ["arn:aws:ec2:${var.aws_region}:${local.account_id}:security-group-rule/*"]
+  }
+
   statement {
     sid = "DemoBucketWrite"
     actions = [
