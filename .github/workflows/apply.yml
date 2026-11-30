@@ -1,0 +1,39 @@
+name: apply
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Serialize applies. No `environment:` on the job: it would change the OIDC sub claim
+# the sextant-ci-apply trust policy expects (repo:...:ref:refs/heads/main).
+concurrency: apply
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: eu-north-1
+  TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Init
+        run: terraform -chdir=envs/demo init -input=false -backend-config="bucket=${TF_STATE_BUCKET}"
+
+      - name: Apply
+        run: terraform -chdir=envs/demo apply -auto-approve -input=false

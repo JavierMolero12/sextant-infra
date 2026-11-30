@@ -1,0 +1,94 @@
+name: plan
+
+on: pull_request
+
+permissions:
+  id-token: write # lets the job request an OIDC token from GitHub (no AWS keys stored)
+  contents: read
+  pull-requests: write # for gh pr comment
+
+env:
+  AWS_REGION: eu-north-1
+  TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Format check
+        run: terraform fmt -check -recursive
+
+      - name: Init and validate
+        run: |
+          terraform -chdir=envs/demo init -input=false -backend-config="bucket=${TF_STATE_BUCKET}"
+          terraform -chdir=envs/demo validate
+
+      - name: Plan
+        run: |
+          terraform -chdir=envs/demo plan -lock=false -input=false -out=pr.tfplan
+          terraform -chdir=envs/demo show -json pr.tfplan > plan.json
+          # The read-only plan role cannot lock the state, hence -lock=false.
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install CI dependencies and run tests
+        run: |
+          pip install -r ci/requirements.txt
+          python -m pytest ci -q
+
+      - name: Guardrails
+        id: guardrails
+        continue-on-error: true # keep going so the PR comment is posted; the last step fails the job
+        run: |
+          set +e
+          python ci/check_guardrails.py plan.json guardrails | tee guardrails.txt
+          code=${PIPESTATUS[0]}
+          echo "code=${code}" >> "$GITHUB_OUTPUT"
+          exit "${code}"
+
+      - name: Comment on the PR
+        if: always()
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GUARD_CODE: ${{ steps.guardrails.outputs.code }}
+        run: |
+          {
+            echo "### Plan de Terraform (envs/demo)"
+            echo
+            echo '```'
+            if [ -f envs/demo/pr.tfplan ]; then
+              terraform -chdir=envs/demo show -no-color pr.tfplan | head -c 60000
+            else
+              echo "No se generó el plan (el job falló antes)."
+            fi
+            echo
+            echo '```'
+            echo
+            case "${GUARD_CODE}" in
+              0) echo "Protecciones: OK" ;;
+              1) echo "Protecciones: VIOLACIONES"; echo; echo '```'; cat guardrails.txt; echo '```' ;;
+              2) echo "Protecciones: ERROR al leer las entradas"; echo; echo '```'; cat guardrails.txt; echo '```' ;;
+              *) echo "Protecciones: no se ejecutaron (el job falló antes)" ;;
+            esac
+          } > comment.md
+          gh pr comment "${PR_NUMBER}" --body-file comment.md
+
+      - name: Fail on guardrail violations or input errors
+        if: always() && (steps.guardrails.outputs.code == '1' || steps.guardrails.outputs.code == '2')
+        env:
+          GUARD_CODE: ${{ steps.guardrails.outputs.code }}
+        run: exit "${GUARD_CODE}"
