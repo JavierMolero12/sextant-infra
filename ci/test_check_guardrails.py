@@ -102,3 +102,44 @@ def test_malformed_yaml_returns_2(tmp_path, capsys):
     plan.write_text(json.dumps(plan_with(ingress())))
     assert main([str(plan), str(rules)]) == 2
     assert "broken.yaml" in capsys.readouterr().out
+
+
+def test_scalar_and_string_ports_and_cidrs_are_normalised():
+    for variant in ({"ports": ["22"]}, {"ports": 22}, {"ports": "22"},
+                    {"cidrs": "0.0.0.0/0"}, {"ports": ["x", 22]}):
+        rule = {**RULE, **variant}
+        assert len(violations(plan_with(ingress()), [rule])) == 1, variant
+
+
+def test_non_numeric_ports_match_nothing():
+    assert violations(plan_with(ingress()), [{**RULE, "ports": ["ssh"]}]) == []
+
+
+def test_missing_guardrails_dir_returns_2(tmp_path, capsys):
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps(plan_with(ingress())))
+    assert main([str(plan), str(tmp_path / "nope")]) == 2
+    assert "directorio" in capsys.readouterr().out
+
+
+def test_empty_rules_dir_returns_0(tmp_path, capsys):
+    rules = tmp_path / "rules"
+    rules.mkdir()
+    (rules / "README.md").write_text("no rules yet")
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps(plan_with(ingress())))
+    assert main([str(plan), str(rules)]) == 0
+    assert "no hay reglas" in capsys.readouterr().out
+
+
+def test_rule_without_id_uses_fallback():
+    rule = {k: v for k, v in RULE.items() if k != "id"}
+    assert "<sin id>" in violations(plan_with(ingress()), [rule])[0]
+
+
+def test_empty_or_non_mapping_yaml_is_skipped_with_warning(tmp_path, capsys):
+    (tmp_path / "empty.yaml").write_text("")
+    (tmp_path / "list.yml").write_text("- a\n- b\n")
+    assert load_rules(tmp_path) == []
+    err = capsys.readouterr().err
+    assert "empty.yaml" in err and "list.yml" in err
