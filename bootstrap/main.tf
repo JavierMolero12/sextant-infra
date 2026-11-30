@@ -67,6 +67,33 @@ resource "aws_s3_bucket_public_access_block" "state" {
   restrict_public_buckets = true
 }
 
+data "aws_iam_policy_document" "state_tls_only" {
+  statement {
+    sid       = "DenyInsecureTransport"
+    effect    = "Deny"
+    actions   = ["s3:*"]
+    resources = [aws_s3_bucket.state.arn, "${aws_s3_bucket.state.arn}/*"]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "state" {
+  bucket = aws_s3_bucket.state.id
+  policy = data.aws_iam_policy_document.state_tls_only.json
+
+  depends_on = [aws_s3_bucket_public_access_block.state]
+}
+
 # ------------------------------------------------------------- GitHub OIDC
 
 resource "aws_iam_openid_connect_provider" "github" {
@@ -183,23 +210,40 @@ data "aws_iam_policy_document" "read" {
 data "aws_iam_policy_document" "apply" {
   source_policy_documents = [data.aws_iam_policy_document.read.json]
 
+  # Create (and tag on create) cannot carry the tag condition: the tag does not exist yet.
   statement {
-    sid = "SecurityGroupWrite"
+    sid     = "SecurityGroupCreate"
+    actions = ["ec2:CreateSecurityGroup"]
+    resources = [
+      "arn:aws:ec2:${var.aws_region}:${local.account_id}:security-group/*",
+      "arn:aws:ec2:${var.aws_region}:${local.account_id}:vpc/*",
+    ]
+  }
+
+  statement {
+    sid       = "SecurityGroupCreateTags"
+    actions   = ["ec2:CreateTags"]
+    resources = ["arn:aws:ec2:${var.aws_region}:${local.account_id}:security-group/*"]
+  }
+
+  # Everything else only on security groups already tagged project=sextant-demo.
+  statement {
+    sid = "SecurityGroupModifyTagged"
     actions = [
-      "ec2:CreateSecurityGroup",
       "ec2:DeleteSecurityGroup",
       "ec2:AuthorizeSecurityGroupIngress",
       "ec2:RevokeSecurityGroupIngress",
       "ec2:AuthorizeSecurityGroupEgress",
       "ec2:RevokeSecurityGroupEgress",
-      "ec2:CreateTags",
       "ec2:DeleteTags",
     ]
-    resources = [
-      "arn:aws:ec2:${var.aws_region}:${local.account_id}:security-group/*",
-      "arn:aws:ec2:${var.aws_region}:${local.account_id}:security-group-rule/*",
-      "arn:aws:ec2:${var.aws_region}:${local.account_id}:vpc/*",
-    ]
+    resources = ["arn:aws:ec2:${var.aws_region}:${local.account_id}:security-group/*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/project"
+      values   = ["sextant-demo"]
+    }
   }
 
   statement {

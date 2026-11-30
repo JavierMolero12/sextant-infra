@@ -10,22 +10,23 @@ permissions:
 env:
   AWS_REGION: eu-north-1
   TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
-  GH_TOKEN: ${{ github.token }}
 
 jobs:
   plan:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
+          terraform_version: "1.17.2"
           terraform_wrapper: false
 
-      - uses: aws-actions/configure-aws-credentials@v5
+      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
           role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
 
       - name: Format check
         run: terraform fmt -check -recursive
@@ -37,11 +38,11 @@ jobs:
 
       - name: Plan
         run: |
+          # The read-only plan role cannot lock the state, hence -lock=false.
           terraform -chdir=envs/demo plan -lock=false -input=false -out=pr.tfplan
           terraform -chdir=envs/demo show -json pr.tfplan > plan.json
-          # The read-only plan role cannot lock the state, hence -lock=false.
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
@@ -54,7 +55,6 @@ jobs:
         id: guardrails
         continue-on-error: true # keep going so the PR comment is posted; the last step fails the job
         run: |
-          set +e
           python ci/check_guardrails.py plan.json guardrails | tee guardrails.txt
           code=${PIPESTATUS[0]}
           echo "code=${code}" >> "$GITHUB_OUTPUT"
@@ -63,15 +63,19 @@ jobs:
       - name: Comment on the PR
         if: always()
         env:
+          GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           GUARD_CODE: ${{ steps.guardrails.outputs.code }}
         run: |
+          # Keep the account id out of the public comment.
+          ACCT=$(aws sts get-caller-identity --query Account --output text || true)
+          mask() { if [ -n "${ACCT}" ]; then sed "s/${ACCT}/<account_id>/g"; else cat; fi; }
           {
             echo "### Plan de Terraform (envs/demo)"
             echo
             echo '```'
             if [ -f envs/demo/pr.tfplan ]; then
-              terraform -chdir=envs/demo show -no-color pr.tfplan | head -c 60000
+              terraform -chdir=envs/demo show -no-color pr.tfplan | mask | head -c 55000
             else
               echo "No se generó el plan (el job falló antes)."
             fi
@@ -80,15 +84,14 @@ jobs:
             echo
             case "${GUARD_CODE}" in
               0) echo "Protecciones: OK" ;;
-              1) echo "Protecciones: VIOLACIONES"; echo; echo '```'; cat guardrails.txt; echo '```' ;;
-              2) echo "Protecciones: ERROR al leer las entradas"; echo; echo '```'; cat guardrails.txt; echo '```' ;;
-              *) echo "Protecciones: no se ejecutaron (el job falló antes)" ;;
+              1) echo "Protecciones: VIOLACIONES"; echo; echo '```'; mask < guardrails.txt; echo '```' ;;
+              2) echo "Protecciones: ERROR al leer las entradas"; echo; echo '```'; mask < guardrails.txt; echo '```' ;;
+              *) echo "Protecciones: no se completaron (el job falló antes o el comprobador terminó de forma anómala)" ;;
             esac
           } > comment.md
           gh pr comment "${PR_NUMBER}" --body-file comment.md
 
-      - name: Fail on guardrail violations or input errors
-        if: always() && (steps.guardrails.outputs.code == '1' || steps.guardrails.outputs.code == '2')
-        env:
-          GUARD_CODE: ${{ steps.guardrails.outputs.code }}
-        run: exit "${GUARD_CODE}"
+      - name: Fail if the guardrail step failed
+        # Any non-zero exit (violations, input errors, crashes, 127, OOM) fails the job.
+        if: always() && steps.guardrails.outcome == 'failure'
+        run: exit 1
