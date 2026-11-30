@@ -224,6 +224,13 @@ data "aws_iam_policy_document" "apply" {
     sid       = "SecurityGroupCreateTags"
     actions   = ["ec2:CreateTags"]
     resources = ["arn:aws:ec2:${var.aws_region}:${local.account_id}:security-group/*"]
+
+    # Tag only while creating the group: never retag an existing one to gain access to it.
+    condition {
+      test     = "StringEquals"
+      variable = "ec2:CreateAction"
+      values   = ["CreateSecurityGroup"]
+    }
   }
 
   # Everything else only on security groups already tagged project=sextant-demo.

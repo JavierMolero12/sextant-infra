@@ -1,7 +1,6 @@
 import json
 
 import yaml
-
 from check_guardrails import load_rules, main, violations
 
 RULE = {
