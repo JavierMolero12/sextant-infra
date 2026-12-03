@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 # Serialize applies. No `environment:` on the job: it would change the OIDC sub claim
-# the sextant-ci-apply trust policy expects (repo:...:ref:refs/heads/main).
+# the sextant-ci-apply trust policy expects (repo:<owner>@<id>/<repo>@<id>:ref:refs/heads/main).
 concurrency: apply
 
 permissions:
