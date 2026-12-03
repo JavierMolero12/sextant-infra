@@ -11,8 +11,18 @@ resource "aws_security_group" "web" {
   description = "sextant demo: no instances attached"
   vpc_id      = data.aws_vpc.default.id
 
-  ingress = []
-  egress  = []
+  ingress = [{
+    description      = "PRUEBA: SSH abierto a internet (este PR debe bloquearse)"
+    from_port        = 22
+    to_port          = 22
+    protocol         = "tcp"
+    cidr_blocks      = ["0.0.0.0/0"]
+    ipv6_cidr_blocks = []
+    prefix_list_ids  = []
+    security_groups  = []
+    self             = false
+  }]
+  egress = []
 
   tags = {
     project = "sextant-demo"

@@ -1,0 +1,5 @@
+id: no-ssh-from-internet
+kind: deny_security_group_ingress
+ports: [22]
+cidrs: ["0.0.0.0/0", "::/0"]
+message: "SSH abierto a todo Internet"
