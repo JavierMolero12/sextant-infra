@@ -10,8 +10,18 @@ variable "admin_role_name" {
   default     = "AccountFullAccessRole"
 }
 
-variable "github_repo" {
-  description = "GitHub repository (owner/name) whose workflows may assume the CI roles."
+variable "github_sub_prefix" {
+  description = <<-EOT
+    Start of the OIDC `sub` claim GitHub signs for this repository; the CI roles trust only it.
+    New repositories use the immutable form repo:<owner>@<owner_id>/<repo>@<repo_id>, so a
+    deleted repo re-created under the same name gets a new id and no access. Read the exact
+    value with: gh api repos/<owner>/<repo>/actions/oidc/customization/sub (sub_claim_prefix).
+  EOT
   type        = string
-  default     = "JavierMolero12/sextant-infra"
+  default     = "repo:JavierMolero12@198362616/sextant-infra@1478132314"
+
+  validation {
+    condition     = startswith(var.github_sub_prefix, "repo:") && !endswith(var.github_sub_prefix, ":")
+    error_message = "github_sub_prefix must look like repo:<owner>@<id>/<repo>@<id>, with no trailing colon."
+  }
 }

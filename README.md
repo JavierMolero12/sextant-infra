@@ -4,7 +4,7 @@ Infraestructura de demo para sextant, el agente que detecta drift de Terraform e
 
 ## bootstrap/
 
-Crea una sola vez el bucket del state (`sextant-tfstate-<account_id>`, versionado, cifrado y privado), el proveedor OIDC de GitHub y los tres roles (`sextant-readonly`, `sextant-ci-plan`, `sextant-ci-apply`). Lo aplica Javier a mano con el perfil `sextant-admin`: `terraform -chdir=bootstrap init` y después `apply`. Su state es local (`bootstrap/terraform.tfstate`), no se sube a Git y vive solo en el portátil de Javier.
+Crea una sola vez el bucket del state (`sextant-tfstate-<account_id>`, versionado, cifrado y privado), el proveedor OIDC de GitHub y los tres roles (`sextant-readonly`, `sextant-ci-plan`, `sextant-ci-apply`). Los roles de CI solo confían en el `sub` inmutable que GitHub firma para este repo (`repo:<owner>@<owner_id>/<repo>@<repo_id>:…`, variable `github_sub_prefix`): si el repo se borrara y otro se creara con el mismo nombre, tendría otro id y ningún acceso. Lo aplica Javier a mano con el perfil `sextant-admin`: `terraform -chdir=bootstrap init` y después `apply`. Su state es local (`bootstrap/terraform.tfstate`), no se sube a Git y vive solo en el portátil de Javier.
 
 ## envs/demo/
 
