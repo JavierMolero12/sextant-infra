@@ -1,0 +1,5 @@
+id: no-ssh-from-internet
+kind: deny_security_group_ingress
+ports: [22]
+cidrs: ["0.0.0.0/0", "::/0"]
+message: Se rechaza abrir el puerto 22 (SSH) a todo Internet. Usa un rango de red concreto o un acceso por bastión/SSM.
