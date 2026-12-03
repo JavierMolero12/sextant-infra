@@ -21,3 +21,5 @@ Reglas `.yaml` que la CI comprueba en cada Pull Request contra el plan. En la l�
 ## .github/workflows/
 
 `plan.yml` se ejecuta en cada PR: formato, validación, plan con el rol de solo lectura (`sextant-ci-plan`), tests, protecciones y un comentario en el PR. `apply.yml` se ejecuta en cada push a `main` y aplica con `sextant-ci-apply`. Variables del repositorio necesarias: `AWS_PLAN_ROLE_ARN`, `AWS_APPLY_ROLE_ARN` y `TF_STATE_BUCKET`.
+
+`main` está protegida por un *ruleset*: todo cambio entra por Pull Request, así que nada llega a AWS sin pasar antes por el plan y las protecciones.
